@@ -1,0 +1,513 @@
+import React, { useState, useEffect } from 'react';
+import { Users, Trophy, Play, CheckCircle, Clock, RotateCcw, AlertTriangle, Medal, Send, Info } from 'lucide-react';
+
+const App = () => {
+  const [screen, setScreen] = useState('welcome'); 
+  const [groupName, setGroupName] = useState('');
+  const [foundErrors, setFoundErrors] = useState({}); // Chỉ lưu các lỗi đã sửa thành công
+  const [checkedRights, setCheckedRights] = useState({}); // Lưu các phần đúng đã được kiểm tra
+  const [startTime, setStartTime] = useState(null);
+  const [endTime, setEndTime] = useState(null);
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [wrongAttempts, setWrongAttempts] = useState(0);
+  const [modal, setModal] = useState(null); 
+
+  const L_KEY = 'chem_game_v8_leaderboard';
+
+  useEffect(() => {
+    const saved = localStorage.getItem(L_KEY);
+    if (saved) setLeaderboard(JSON.parse(saved));
+  }, []);
+
+  // Danh sách các phần gạch chân tương tác
+  const items = [
+    // --- Câu a ---
+    {
+      id: 'err1',
+      isError: true,
+      original: 'đồng phân hình học',
+      correctAnswer: 'mạch carbon',
+      secretWord: 'Tớ',
+      hint: 'Dẫn xuất halogen no không có liên kết đôi nên không thể có loại đồng phân này.'
+    },
+    {
+      id: 'right_a3',
+      isError: false,
+      original: 'đồng phân vị trí nhóm halogen',
+      message: 'Chính xác! Đây là loại đồng phân đặc trưng khi nhóm halogen đính vào các vị trí C khác nhau.'
+    },
+    // --- Câu b ---
+    {
+      id: 'err2',
+      isError: true,
+      original: 'C4H7Br',
+      correctAnswer: 'C3H5Br',
+      secretWord: 'lực',
+      hint: 'Đếm lại số nguyên tử Carbon: Br–CH=CH–CH3 chỉ có 3 nguyên tử Carbon thôi nhé!'
+    },
+    // --- Câu c ---
+    {
+      id: 'right_c1',
+      isError: false,
+      original: '1–chlorobutane',
+      message: 'Đúng vậy! 1–chlorobutane là một trong các đồng phân cấu tạo của C4H9Cl.'
+    },
+    {
+      id: 'err3',
+      isError: true,
+      original: '3–chlorobutane',
+      correctAnswer: '2–chloro–2–methylpropane',
+      secretWord: 'luôn',
+      hint: '3-chlorobutane thực chất là 2-chlorobutane (đánh số từ đầu gần halogen hơn). Cần tìm đồng phân mạch nhánh còn thiếu.'
+    },
+    // --- Câu d ---
+    {
+      id: 'err4',
+      isError: true,
+      original: '2 đồng phân',
+      correctAnswer: '1',
+      secretWord: 'nỗ',
+      hint: 'Benzene thế 1 Brom chỉ tạo ra duy nhất một sản phẩm (C6H5Br) do vòng benzene đối xứng.'
+    },
+    {
+      id: 'right_d2',
+      isError: false,
+      original: '3 đồng phân cấu tạo',
+      message: 'Chính xác! Br–C6H4–CH3 có 3 đồng phân vị trí: ortho, meta và para.'
+    }
+  ];
+
+  const handleStart = (e) => {
+    e.preventDefault();
+    if (groupName.trim()) {
+      setStartTime(Date.now());
+      setScreen('playing');
+    }
+  };
+
+  const handleCheckItem = (id) => {
+    if (foundErrors[id]?.corrected || checkedRights[id]) return;
+
+    const item = items.find(e => e.id === id);
+    if (!item.isError) {
+      setCheckedRights(prev => ({ ...prev, [id]: true }));
+      setModal({ ...item, type: 'info' });
+    } else {
+      setModal({ ...item, type: 'fix' });
+    }
+  };
+
+  const submitCorrection = (id, value) => {
+    const item = items.find(e => e.id === id);
+    const normalize = (s) => s.toLowerCase().trim().replace(/\s+/g, ' ').replace(/–/g, '-').replace(/-/g, '-');
+    
+    const userVal = normalize(value);
+    const correctVal = normalize(item.correctAnswer);
+
+    let isCorrect = userVal === correctVal;
+    
+    if (id === 'err3' && (userVal.includes('methylpropane') || userVal.includes('2-methylpropane'))) {
+      isCorrect = true;
+    }
+
+    if (isCorrect) {
+      const newFound = { ...foundErrors, [id]: { corrected: true, word: item.secretWord } };
+      setFoundErrors(newFound);
+      setModal(null);
+    } else {
+      setWrongAttempts(prev => prev + 1);
+      const input = document.getElementById('correction-input');
+      input?.classList.add('animate-shake');
+      setTimeout(() => input?.classList.remove('animate-shake'), 500);
+    }
+  };
+
+  const handleFinalSubmit = () => {
+    const time = Date.now();
+    setEndTime(time);
+    const duration = Math.floor((time - startTime) / 1000);
+    
+    const newRecord = { 
+      name: groupName, 
+      time: duration, 
+      date: new Date().toLocaleTimeString() + ' ' + new Date().toLocaleDateString(),
+      errors: wrongAttempts
+    };
+    const updatedLeaderboard = [...leaderboard, newRecord].sort((a, b) => a.time - b.time).slice(0, 10);
+    setLeaderboard(updatedLeaderboard);
+    localStorage.setItem(L_KEY, JSON.stringify(updatedLeaderboard));
+    
+    setScreen('result');
+  };
+
+  const formatTime = (seconds) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  };
+
+  const Sub = ({ children }) => <sub className="text-[0.75em] leading-none select-none">{children}</sub>;
+
+  const totalErrorsFound = Object.keys(foundErrors).length;
+  const allSolved = totalErrorsFound === 4;
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-indigo-50 font-sans text-slate-800 p-4 md:p-8">
+      <style>{`
+        @keyframes shake {
+          0%, 100% { transform: translateX(0); }
+          25% { transform: translateX(-5px); }
+          75% { transform: translateX(5px); }
+        }
+        .animate-shake { animation: shake 0.2s ease-in-out 0s 2; }
+        @keyframes pulse-gold {
+          0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.4); }
+          70% { box-shadow: 0 0 0 20px rgba(245, 158, 11, 0); }
+          100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+        }
+        .animate-pulse-gold { animation: pulse-gold 2s infinite; }
+      `}</style>
+
+      <div className="max-w-4xl mx-auto bg-white rounded-[2.5rem] shadow-2xl overflow-hidden border border-white/50">
+        
+        {/* Header */}
+        <div className="bg-indigo-600 p-6 md:p-8 text-white flex flex-col md:flex-row justify-between items-center gap-4">
+          <div className="text-center md:text-left">
+            <h1 className="text-2xl md:text-3xl font-black flex items-center justify-center md:justify-start gap-3">
+              <Trophy className="w-8 h-8 text-yellow-400 fill-yellow-400" />
+              PHIẾU HỌC TẬP SỐ 3
+            </h1>
+            <p className="text-indigo-100 italic mt-1 font-medium tracking-wide">Truy tìm 4 lỗi sai kiến thức</p>
+          </div>
+          {screen === 'playing' && (
+            <div className="bg-white/10 backdrop-blur-md px-5 py-3 rounded-2xl flex items-center gap-4 border border-white/20">
+              <div className="flex items-center gap-2">
+                <Clock className="w-5 h-5 text-indigo-200" />
+                <Timer start={startTime} />
+              </div>
+              <div className="h-6 w-[1px] bg-white/20"></div>
+              <div className="flex items-center gap-2">
+                <Users className="w-5 h-5 text-indigo-200" />
+                <span className="font-bold">{groupName}</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Content Area */}
+        <div className="p-6 md:p-12">
+          
+          {screen === 'welcome' && (
+            <div className="py-10 text-center space-y-8 animate-in fade-in duration-700">
+              <div className="space-y-4">
+                <div className="w-24 h-24 bg-indigo-100 rounded-3xl flex items-center justify-center mx-auto rotate-3 shadow-inner">
+                  <Users className="w-12 h-12 text-indigo-600" />
+                </div>
+                <h2 className="text-3xl font-black text-slate-900">Sẵn sàng chưa?</h2>
+                <p className="text-slate-500 max-w-md mx-auto leading-relaxed">
+                  Hãy tìm ra 4 lỗi sai thực tế ẩn giấu trong các phần gạch chân và giải mã thông điệp cuối cùng.
+                </p>
+              </div>
+              
+              <form onSubmit={handleStart} className="w-full max-w-sm mx-auto space-y-4">
+                <input
+                  type="text"
+                  placeholder="Nhập tên nhóm..."
+                  className="w-full px-6 py-5 rounded-2xl border-2 border-slate-100 focus:border-indigo-500 focus:outline-none text-lg font-bold transition-all shadow-sm"
+                  value={groupName}
+                  onChange={(e) => setGroupName(e.target.value)}
+                  autoFocus
+                />
+                <button
+                  type="submit"
+                  disabled={!groupName.trim()}
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-black py-5 rounded-2xl shadow-xl shadow-indigo-200 transition-all transform hover:-translate-y-1 active:translate-y-0 flex items-center justify-center gap-3 text-lg"
+                >
+                  <Play className="w-6 h-6 fill-current" /> BẮT ĐẦU CHƠI
+                </button>
+              </form>
+            </div>
+          )}
+
+          {screen === 'playing' && (
+            <div className="space-y-10 animate-in fade-in duration-500">
+              <div className="bg-amber-50 border-l-8 border-amber-400 p-6 rounded-2xl flex items-start gap-4">
+                <AlertTriangle className="w-6 h-6 text-amber-500 shrink-0 mt-1" />
+                <div>
+                  <h3 className="text-amber-900 font-black mb-1 uppercase tracking-tight text-sm">Hướng dẫn:</h3>
+                  <p className="text-amber-800 leading-relaxed text-sm md:text-base">
+                    Click vào các phần gạch chân để kiểm tra. Tìm đủ và sửa xong <b>4 lỗi sai</b> để hiện nút <b>Nộp bài</b>.
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-50/50 p-6 md:p-10 rounded-[2.5rem] border border-slate-100 space-y-10 text-lg md:text-xl leading-loose text-slate-700 relative">
+                <h2 className="text-center font-black text-indigo-900 text-2xl mb-6 underline decoration-indigo-200 underline-offset-8 uppercase tracking-widest">Phiếu học tập</h2>
+                
+                {/* a */}
+                <div className="space-y-2">
+                  <p>
+                    <span className="font-black text-indigo-600 mr-2">a.</span>
+                    Đồng phân cấu tạo của dẫn xuất halogen gồm có 
+                    <UnderlineItem id="err1" text="đồng phân hình học" onCheck={handleCheckItem} status={foundErrors['err1']} /> , 
+                    đồng phân vị trí liên kết bội , 
+                    <UnderlineItem id="right_a3" text={<b className="font-black">đồng phân vị trí nhóm halogen</b>} onCheck={handleCheckItem} status={checkedRights['right_a3']} isRight />.
+                  </p>
+                  <div className="text-sm italic text-slate-400 pl-6 flex flex-wrap gap-6">
+                    <span>Tớ ({foundErrors['err1']?.corrected ? <span className="text-green-600 font-bold underline">mạch carbon</span> : '................'})</span>
+                    <span>Tôi ({checkedRights['right_a3'] ? <span className="text-blue-600 font-bold">✓ Đúng</span> : '................'})</span>
+                  </div>
+                </div>
+
+                {/* b */}
+                <div className="space-y-2">
+                  <p>
+                    <span className="font-black text-indigo-600 mr-2">b.</span>
+                    Các công thức cấu tạo sau: Br–CH=CH–CH<Sub>3</Sub>; CH<Sub>2</Sub>=C(Br)–CH<Sub>3</Sub>; CH<Sub>2</Sub>=CH–CH<Sub>2</Sub>Br là đồng phân của 
+                    <UnderlineItem id="err2" text={<span>C<Sub>4</Sub>H<Sub>7</Sub>Br</span>} onCheck={handleCheckItem} status={foundErrors['err2']} />.
+                  </p>
+                  <div className="text-sm italic text-slate-400 pl-6">
+                    lực ({foundErrors['err2']?.corrected ? <span className="text-green-600 font-bold underline">C<sub>3</sub>H<sub>5</sub>Br</span> : '....................'})
+                  </div>
+                </div>
+
+                {/* c */}
+                <div className="space-y-2">
+                  <p>
+                    <span className="font-black text-indigo-600 mr-2">c.</span>
+                    Công thức phân tử C<Sub>4</Sub>H<Sub>9</Sub>Cl có 4 đồng phân cấu tạo gồm các chất có tên gọi: 
+                    <UnderlineItem id="right_c1" text="1–chlorobutane" onCheck={handleCheckItem} status={checkedRights['right_c1']} isRight />; 2–chlorobutane; 1–chloro–2–methylpropane; 
+                    <UnderlineItem id="err3" text="3–chlorobutane" onCheck={handleCheckItem} status={foundErrors['err3']} />.
+                  </p>
+                  <div className="text-sm italic text-slate-400 pl-6 flex flex-wrap gap-6">
+                    <span>sẽ ({checkedRights['right_c1'] ? <span className="text-blue-600 font-bold">✓ Đúng</span> : '.............'})</span>
+                    <span>luôn ({foundErrors['err3']?.corrected ? <span className="text-green-600 font-bold underline text-xs">2–chloro–2–methylpropane</span> : '.............'})</span>
+                  </div>
+                </div>
+
+                {/* d */}
+                <div className="space-y-2">
+                  <p>
+                    <span className="font-black text-indigo-600 mr-2">d.</span>
+                    C<Sub>6</Sub>H<Sub>5</Sub>Br có 
+                    <UnderlineItem id="err4" text="2 đồng phân" onCheck={handleCheckItem} status={foundErrors['err4']} /> cấu tạo. Br–C<Sub>6</Sub>H<Sub>4</Sub>–CH<Sub>3</Sub> có 
+                    <UnderlineItem id="right_d2" text="3 đồng phân cấu tạo" onCheck={handleCheckItem} status={checkedRights['right_d2']} isRight />.
+                  </p>
+                  <div className="text-sm italic text-slate-400 pl-6">
+                    nỗ ({foundErrors['err4']?.corrected ? <span className="text-green-600 font-bold underline">1</span> : '...........'}) , chăm (............) , tục (............)
+                  </div>
+                </div>
+
+                {/* Final Submit */}
+                {allSolved && (
+                  <div className="flex justify-center pt-10">
+                    <button 
+                      onClick={handleFinalSubmit}
+                      className="group bg-yellow-500 hover:bg-yellow-600 text-yellow-950 px-14 py-5 rounded-3xl font-black text-2xl flex items-center gap-4 shadow-2xl transition-all transform hover:scale-110 active:scale-95 animate-pulse-gold"
+                    >
+                      <Send className="w-8 h-8 group-hover:translate-x-1 group-hover:-translate-y-1 transition-transform" />
+                      NỘP BÀI
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Fragment Tracker */}
+              <div className="mt-12 text-center space-y-6">
+                <h3 className="text-slate-400 font-black uppercase tracking-widest text-xs">Mảnh ghép thu thập ({totalErrorsFound}/4):</h3>
+                <div className="flex flex-wrap justify-center gap-4">
+                  <WordBox word={foundErrors['err1']?.word} delay="0" />
+                  <WordBox word={foundErrors['err3']?.word} delay="100" />
+                  <WordBox word={foundErrors['err4']?.word} delay="200" />
+                  <WordBox word={foundErrors['err2']?.word} delay="300" />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {screen === 'result' && (
+            <div className="flex flex-col items-center py-6 animate-in zoom-in-95 duration-700 space-y-10">
+              <div className="text-center">
+                <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mb-4 mx-auto shadow-inner">
+                  <Trophy className="w-10 h-10 text-green-600" />
+                </div>
+                <h2 className="text-4xl font-black text-slate-900 mb-2 tracking-tighter">HOÀN THÀNH!</h2>
+                <p className="text-slate-500 text-lg">Nhóm <span className="font-black text-indigo-600">{groupName}</span> đã tìm ra đủ 4 lỗi sai.</p>
+              </div>
+              
+              <div className="bg-gradient-to-br from-indigo-600 to-violet-700 p-10 rounded-[3rem] w-full max-w-lg shadow-2xl text-center relative overflow-hidden">
+                <div className="text-indigo-200 font-black uppercase tracking-[0.2em] text-[10px] mb-4">Thông điệp cuối cùng:</div>
+                <div className="text-4xl md:text-5xl font-black text-white leading-tight">TỚ LUÔN NỖ LỰC</div>
+                <div className="mt-10 flex justify-center gap-10 text-white/90 font-bold border-t border-white/20 pt-6">
+                   <div className="flex flex-col items-center">
+                     <span className="text-[10px] text-white/50 uppercase tracking-widest">Thời gian</span>
+                     <span className="text-xl font-mono">{formatTime(Math.floor((endTime - startTime)/1000))}</span>
+                   </div>
+                   <div className="flex flex-col items-center">
+                     <span className="text-[10px] text-white/50 uppercase tracking-widest">Lần sai</span>
+                     <span className="text-xl font-mono">{wrongAttempts}</span>
+                   </div>
+                </div>
+              </div>
+
+              {/* Leaderboard */}
+              <div className="w-full space-y-6">
+                <h3 className="text-2xl font-black flex items-center gap-3 text-slate-800 justify-center uppercase tracking-tighter">
+                  <Medal className="w-7 h-7 text-yellow-500" />
+                  Bảng Vàng Thành Tích
+                </h3>
+                
+                <div className="overflow-hidden rounded-[2.5rem] border border-slate-100 bg-white shadow-xl">
+                  <table className="w-full text-left text-sm md:text-base">
+                    <thead className="bg-slate-50 border-b border-slate-50">
+                      <tr className="text-slate-400 uppercase text-[10px] font-black tracking-widest">
+                        <th className="px-8 py-5 text-center">Hạng</th>
+                        <th className="px-8 py-5">Nhóm</th>
+                        <th className="px-8 py-5">Kết quả</th>
+                        <th className="px-8 py-5 text-right">Ngày</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50">
+                      {leaderboard.map((entry, idx) => (
+                        <tr key={idx} className={`${entry.name === groupName ? 'bg-indigo-50/70' : ''} transition-colors`}>
+                          <td className="px-8 py-5">
+                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-black mx-auto ${
+                              idx === 0 ? 'bg-yellow-400 text-yellow-900 shadow-sm' : 
+                              idx === 1 ? 'bg-slate-200 text-slate-600' :
+                              idx === 2 ? 'bg-amber-600 text-white' : 'bg-slate-50 text-slate-400'
+                            }`}>
+                              {idx + 1}
+                            </div>
+                          </td>
+                          <td className="px-8 py-5 font-black text-slate-800">
+                            {entry.name}
+                            {entry.name === groupName && <span className="ml-2 text-[10px] bg-indigo-600 text-white px-2 py-0.5 rounded-full">Bạn</span>}
+                          </td>
+                          <td className="px-8 py-5 font-mono text-indigo-600 font-black">
+                            {formatTime(entry.time)}
+                          </td>
+                          <td className="px-8 py-5 text-slate-400 text-right text-[10px] font-medium italic">
+                            {entry.date.split(' ')[1]}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <button onClick={() => { setFoundErrors({}); setCheckedRights({}); setWrongAttempts(0); setScreen('welcome'); }} className="px-12 py-5 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-3xl flex items-center gap-3 shadow-xl transition-all active:scale-95">
+                <RotateCcw className="w-5 h-5" /> CHƠI LẠI
+              </button>
+            </div>
+          )}
+
+        </div>
+      </div>
+
+      {/* Dynamic Modal */}
+      {modal && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-md z-50 flex items-center justify-center p-6 animate-in fade-in duration-200">
+          <div className="bg-white w-full max-w-md rounded-[2.5rem] shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
+            {modal.type === 'fix' ? (
+              <>
+                <div className="bg-indigo-600 p-8 text-white text-center relative">
+                  <h3 className="text-xl font-black uppercase tracking-widest relative z-10">Sửa lỗi sai</h3>
+                </div>
+                <div className="p-8 space-y-8">
+                  <div className="space-y-3">
+                    <div className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Phần bị lỗi:</div>
+                    <div className="text-xl font-black text-slate-700 bg-red-50 p-5 rounded-2xl border-2 border-red-100 line-through decoration-red-400 decoration-2 italic">
+                      "{modal.original}"
+                    </div>
+                  </div>
+                  <div className="space-y-4">
+                    <label className="block font-black text-slate-800">Điền từ đúng:</label>
+                    <input
+                      id="correction-input"
+                      type="text"
+                      placeholder="Nhập đáp án..."
+                      className="w-full px-6 py-5 bg-slate-50 border-2 border-slate-100 rounded-2xl focus:border-indigo-500 focus:outline-none font-bold text-lg shadow-inner transition-all"
+                      autoFocus
+                      onKeyDown={(e) => e.key === 'Enter' && submitCorrection(modal.id, e.target.value)}
+                    />
+                    <div className="flex gap-2 text-amber-600 bg-amber-50 p-3 rounded-xl border border-amber-100">
+                      <AlertTriangle className="w-5 h-5 shrink-0" />
+                      <p className="text-xs font-bold italic leading-relaxed">{modal.hint}</p>
+                    </div>
+                  </div>
+                  <div className="flex gap-4">
+                    <button onClick={() => setModal(null)} className="flex-1 py-5 font-black text-slate-400 bg-slate-50 hover:bg-slate-100 rounded-2xl transition-all">Hủy</button>
+                    <button onClick={() => submitCorrection(modal.id, document.getElementById('correction-input').value)} className="flex-1 py-5 font-black text-white bg-indigo-600 hover:bg-indigo-700 rounded-2xl shadow-xl active:scale-95 transition-all">Kiểm tra</button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="bg-green-600 p-8 text-white text-center relative">
+                  <h3 className="text-xl font-black uppercase tracking-widest relative z-10">Kiến thức đúng</h3>
+                </div>
+                <div className="p-8 space-y-6 text-center">
+                  <div className="w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-2">
+                    <CheckCircle className="w-8 h-8 text-green-600" />
+                  </div>
+                  <div className="text-lg font-bold text-slate-700">"{modal.original}"</div>
+                  <p className="text-slate-500 leading-relaxed italic">{modal.message}</p>
+                  <button 
+                    onClick={() => setModal(null)}
+                    className="w-full py-5 font-black text-white bg-green-600 hover:bg-green-700 rounded-2xl shadow-lg active:scale-95 transition-all"
+                  >
+                    Đã hiểu!
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const UnderlineItem = ({ id, text, onCheck, status, isRight }) => (
+  <span 
+    onClick={() => onCheck(id)}
+    className={`relative inline-block px-1.5 cursor-pointer transition-all rounded-lg font-bold ${
+      status 
+        ? (isRight 
+            ? 'text-blue-600 bg-blue-50/50 underline decoration-blue-400 decoration-2' 
+            : 'text-green-600 bg-green-50/50 line-through decoration-green-400 decoration-2')
+        : 'underline decoration-indigo-400 decoration-dotted decoration-4 underline-offset-8 hover:bg-indigo-100/50 hover:text-indigo-800'
+    }`}
+  >
+    {text}
+    {status && (
+      isRight 
+        ? <Info className="w-5 h-5 text-blue-500 absolute -top-4 -right-3 bg-white rounded-full p-0.5 shadow-sm" />
+        : <CheckCircle className="w-5 h-5 text-green-500 absolute -top-4 -right-3 bg-white rounded-full p-0.5 shadow-sm" />
+    )}
+  </span>
+);
+
+const WordBox = ({ word, delay }) => (
+  <div 
+    style={{ transitionDelay: `${delay}ms` }}
+    className={`w-14 h-14 md:w-20 md:h-20 rounded-2xl border-4 flex items-center justify-center text-lg md:text-2xl font-black transition-all transform ${
+      word ? 'bg-indigo-600 border-indigo-700 text-white shadow-xl scale-100 rotate-0' : 'bg-white border-slate-100 text-transparent border-dashed scale-95 opacity-50 rotate-3'
+    }`}
+  >
+    {word || '?'}
+  </div>
+);
+
+const Timer = ({ start }) => {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const itv = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(itv);
+  }, []);
+  const diff = Math.floor((now - start) / 1000);
+  return <span className="font-mono font-black text-xl">{Math.floor(diff/60)}:{diff%60 < 10 ? '0' : ''}{diff%60}</span>;
+};
+
+export default App;
